@@ -190,6 +190,8 @@ main { padding: 14px 14px 120px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip { padding: 7px 14px; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--sub); font-size: 13px; cursor: pointer; }
 .chip.selected { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+.chip-x { margin-left: 7px; color: var(--muted); font-weight: 700; cursor: pointer; }
+.chip-x:hover { color: var(--danger); }
 .type-switch { display: flex; padding: 3px; border-radius: 10px; background: #f2f3f5; margin-top: 14px; }
 .type-option { flex: 1; text-align: center; padding: 9px 0; border-radius: 8px; font-size: 14px; color: var(--sub); cursor: pointer; }
 .type-option.active { background: #fff; font-weight: 600; box-shadow: 0 2px 6px rgba(31,35,41,.08); }
@@ -306,6 +308,11 @@ main { padding: 14px 14px 120px; }
       </div>
     </div>
     <div class="card">
+      <div class="section-title">分类管理</div>
+      <div class="hint">每个板块的子分类都可以增删；删除分类不影响已记的账，但每个板块至少保留一个分类</div>
+      <div id="catManager"></div>
+    </div>
+    <div class="card">
       <div class="section-title">月度预算</div>
       <div class="hint">按全部支出计算，设置后可在「统计」页查看进度</div>
       <div class="add-row">
@@ -401,6 +408,20 @@ var BOARDS = [
 ];
 var CAR_EXPENSE_CATS = ['充电', '加油', '停车', '洗车'];
 var CAR_INCOME_CATS = ['顺风车收入'];
+var DEFAULT_CATS = {
+  family: ['买菜做饭', '水电燃气', '物业房租', '日用品', '家电家居', '人情往来', '其他'],
+  personal: ['餐饮', '购物', '娱乐', '医疗', '教育', '通讯', '其他'],
+  carExpense: CAR_EXPENSE_CATS,
+  carIncome: CAR_INCOME_CATS,
+  income: ['工资收入', '其他收入']
+};
+var CAT_GROUPS = [
+  { key: 'family', name: '家庭开销' },
+  { key: 'personal', name: '个人开销' },
+  { key: 'carExpense', name: '用车 · 支出' },
+  { key: 'carIncome', name: '用车 · 顺风车收入' },
+  { key: 'income', name: '收入板块' }
+];
 var BOARD_TABS = [
   { key: 'all', name: '全部' },
   { key: 'family', name: '家庭开销' },
@@ -412,6 +433,7 @@ var KEY_RECORDS = 'wbLedger.records.v2';
 var KEY_BUDGET = 'wbLedger.budget.v1';
 var KEY_CARS = 'wbLedger.cars.v1';
 var KEY_PEOPLE = 'wbLedger.people.v1';
+var KEY_CATS = 'wbLedger.cats.v1';
 
 /* ================= 工具 ================= */
 function pad(n) { return n < 10 ? '0' + n : '' + n; }
@@ -445,11 +467,8 @@ function boardName(key) {
   return '';
 }
 function catsFor(board, type) {
-  if (board === 'car') return type === 'income' ? CAR_INCOME_CATS : CAR_EXPENSE_CATS;
-  for (var i = 0; i < BOARDS.length; i++) {
-    if (BOARDS[i].key === board && BOARDS[i].type === type) return BOARDS[i].cats;
-  }
-  return [];
+  if (board === 'car') return type === 'income' ? catLists.carIncome : catLists.carExpense;
+  return catLists[board] || [];
 }
 function summarize(list) {
   var income = 0, expense = 0;
@@ -473,6 +492,7 @@ var records = [];
 var cars = [];
 var people = [];
 var budget = 0;
+var catLists = null;
 
 function loadAll() {
   records = LS.get(KEY_RECORDS, []);
@@ -496,6 +516,13 @@ function loadAll() {
   people = LS.get(KEY_PEOPLE, []);
   if (!Array.isArray(people)) people = [];
   budget = Number(LS.get(KEY_BUDGET, 0)) || 0;
+  catLists = LS.get(KEY_CATS, null);
+  if (!catLists || typeof catLists !== 'object') catLists = {};
+  CAT_GROUPS.forEach(function (g) {
+    if (!Array.isArray(catLists[g.key])) catLists[g.key] = DEFAULT_CATS[g.key].slice();
+    catLists[g.key] = catLists[g.key].filter(function (c) { return typeof c === 'string' && c.trim() !== ''; });
+    if (catLists[g.key].length === 0) catLists[g.key] = DEFAULT_CATS[g.key].slice();
+  });
 }
 
 /* ================= 全局状态 ================= */
@@ -879,6 +906,7 @@ function renderStats() {
 function renderProfile() {
   document.getElementById('carList').innerHTML = nameListHtml(cars, 'car');
   document.getElementById('personList').innerHTML = nameListHtml(people, 'person');
+  renderCatManager();
   var sum = summarize(records);
   document.getElementById('pCount').textContent = records.length + ' 笔';
   document.getElementById('pExpense').textContent = money(sum.expense);
@@ -891,6 +919,44 @@ function nameListHtml(names, kind) {
   return names.map(function (n) {
     return '<div class="name-row"><span>' + esc(n) + '</span><button class="delete-btn" onclick="removeName(\'' + kind + '\',\'' + esc(n) + '\')">删</button></div>';
   }).join('');
+}
+function renderCatManager() {
+  var html = '';
+  CAT_GROUPS.forEach(function (g) {
+    var chips = catLists[g.key].map(function (c, i) {
+      return '<span class="chip">' + esc(c) + '<a class="chip-x" onclick="removeCat(\'' + g.key + '\',' + i + ')">×</a></span>';
+    }).join('');
+    html += '<div class="name-block"><div class="name-block-title">' + g.name + '</div>' +
+      '<div class="chips" style="margin-top:10px">' + chips + '</div>' +
+      '<div class="add-row"><input class="name-input" id="catInput-' + g.key + '" maxlength="10" placeholder="新增分类名称" />' +
+      '<button class="add-btn" onclick="addCat(\'' + g.key + '\')">添加</button></div></div>';
+  });
+  document.getElementById('catManager').innerHTML = html;
+  CAT_GROUPS.forEach(function (g) {
+    document.getElementById('catInput-' + g.key).addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') addCat(g.key);
+    });
+  });
+}
+function addCat(groupKey) {
+  var input = document.getElementById('catInput-' + groupKey);
+  var name = input.value.trim();
+  if (!name) { window.alert('请输入分类名称'); return; }
+  if (name.length > 10) { window.alert('分类名称需为 1-10 个字'); return; }
+  if (catLists[groupKey].indexOf(name) !== -1) { window.alert('该分类已存在'); return; }
+  catLists[groupKey].push(name);
+  LS.set(KEY_CATS, catLists);
+  input.value = '';
+  renderProfile();
+}
+function removeCat(groupKey, index) {
+  var list = catLists[groupKey];
+  if (list.length <= 1) { window.alert('每个板块至少保留一个分类'); return; }
+  var name = list[index];
+  if (!window.confirm('删除分类「' + name + '」？已记的账不受影响，但之后记账将不再显示该分类。')) return;
+  list.splice(index, 1);
+  LS.set(KEY_CATS, catLists);
+  renderProfile();
 }
 function addName(kind) {
   var input = document.getElementById(kind === 'car' ? 'carInput' : 'personInput');
