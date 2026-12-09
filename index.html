@@ -119,6 +119,26 @@ main { padding: 14px 14px 110px; }
   border-radius: 4px; padding: 1px 6px;
 }
 
+/* 支出/收入大页签 */
+.type-tabs { display: flex; background: var(--card); border: 1px solid var(--line); border-radius: 14px; margin-top: 14px; overflow: hidden; }
+.type-tab { flex: 1; text-align: center; padding: 13px 0; font-size: 15px; color: var(--sub); position: relative; cursor: pointer; }
+.type-tab.active { color: var(--primary); font-weight: 700; }
+.type-tab.active::after { content: ''; position: absolute; left: 50%; bottom: 6px; width: 28px; height: 3px; border-radius: 3px; background: var(--primary); transform: translateX(-50%); }
+
+/* 模块图标宫格 */
+.tile-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px 6px; }
+.tile { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 2px; border-radius: 12px; border: 1px solid transparent; cursor: pointer; }
+.tile.selected { background: var(--primary-soft); border-color: var(--primary); }
+.tile-icon {
+  width: 46px; height: 46px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 18px; font-weight: 700;
+}
+.tile-icon.t-expense { background: var(--expense-soft); color: var(--expense); }
+.tile-icon.t-income { background: var(--income-soft); color: var(--income); }
+.tile-name { font-size: 12px; color: var(--sub); max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile.selected .tile-name { color: var(--primary); font-weight: 600; }
+
 /* 记账悬浮按钮 */
 #fab {
   position: fixed; right: 18px; bottom: 86px; width: 54px; height: 54px;
@@ -305,7 +325,13 @@ main { padding: 14px 14px 110px; }
         <div class="summary-item"><span class="summary-label">结余</span><span class="summary-value" id="sBalance">0.00</span></div>
       </div>
     </div>
-    <div class="board-tabs" id="boardTabs"></div>
+    <div class="type-tabs">
+      <div class="type-tab" id="ltExpense" onclick="setListType('expense')">支出</div>
+      <div class="type-tab" id="ltIncome" onclick="setListType('income')">收入</div>
+    </div>
+    <div class="card">
+      <div class="tile-grid" id="boardTiles"></div>
+    </div>
     <div id="listArea"></div>
   </section>
 
@@ -420,10 +446,11 @@ main { padding: 14px 14px 110px; }
 <div id="sheet" class="sheet hidden">
   <div class="sheet-title" id="sheetTitle">记一笔</div>
   <div class="form-error" id="formError"></div>
-  <div class="field-group" id="boardPickGroup">
-    <label class="field-label">选择板块 <span class="required">*</span></label>
-    <div class="chips" id="boardPickChips"></div>
+  <div class="type-switch" id="sheetTypeSwitch">
+    <div class="type-option" id="shTypeExpense" onclick="setSheetType('expense')">支出</div>
+    <div class="type-option" id="shTypeIncome" onclick="setSheetType('income')">收入</div>
   </div>
+  <div class="tile-grid" id="sheetBoardTiles" style="margin-top:16px"></div>
   <div class="field-group hidden" id="carFields">
     <label class="field-label">车辆 <span class="required">*</span></label>
     <select class="field-input" id="carSelect"></select>
@@ -615,7 +642,7 @@ function loadAll() {
 /* ================= 全局状态 ================= */
 var state = {
   month: currentMonth(),
-  board: 'all',
+  listType: 'expense',
   editor: null,
   boardEdit: null
 };
@@ -649,7 +676,9 @@ function render() {
   renderProfile();
 }
 
-/* ================= 明细页：顶部板块栏 + 按天列表 ================= */
+/* ================= 明细页：支出/收入页签 + 模块图标宫格 + 按天列表 ================= */
+function setListType(type) { state.listType = type === 'income' ? 'income' : 'expense'; renderList(); }
+
 function renderList() {
   var monthly = monthlyRecords();
   var sum = summarize(monthly);
@@ -657,27 +686,27 @@ function renderList() {
   document.getElementById('sIncome').textContent = money(sum.income);
   document.getElementById('sBalance').textContent = money(sum.balance);
 
-  var tabs = [{ key: 'all', name: '全部', type: null }].concat(
-    boards.map(function (b) { return { key: b.id, name: b.name, type: b.type }; })
-  );
-  var tabsHtml = '';
-  tabs.forEach(function (t) {
-    var dotColor = t.type === 'income' ? 'var(--income)' : t.type === 'expense' ? 'var(--expense)' : '#c5c9cf';
-    tabsHtml += '<div class="board-tab' + (state.board === t.key ? ' active' : '') + '" onclick="setBoard(\'' + t.key + '\')">' +
-      '<span class="b-dot" style="background:' + dotColor + '"></span>' + esc(t.name) + '</div>';
-  });
-  document.getElementById('boardTabs').innerHTML = tabsHtml;
+  document.getElementById('ltExpense').classList.toggle('active', state.listType === 'expense');
+  document.getElementById('ltIncome').classList.toggle('active', state.listType === 'income');
 
-  var filtered = state.board === 'all' ? monthly : monthly.filter(function (r) { return r.board === state.board; });
+  var typedBoards = boards.filter(function (b) { return b.type === state.listType; });
+  var tilesHtml = typedBoards.map(function (b) {
+    return '<div class="tile" onclick="openCreate(\'' + b.id + '\')">' +
+      '<span class="tile-icon ' + (b.type === 'income' ? 't-income' : 't-expense') + '">' + esc(b.name.slice(0, 1)) + '</span>' +
+      '<span class="tile-name">' + esc(b.name) + '</span></div>';
+  }).join('');
+  document.getElementById('boardTiles').innerHTML = typedBoards.length
+    ? tilesHtml
+    : '<div class="empty-name" style="grid-column:1/-1;text-align:center;padding:10px 0">还没有' + (state.listType === 'income' ? '收入' : '支出') + '类板块，去「我的」页新增</div>';
+
+  var boardIds = {};
+  typedBoards.forEach(function (b) { boardIds[b.id] = true; });
+  var filtered = monthly.filter(function (r) { return boardIds[r.board]; });
   var area = document.getElementById('listArea');
   if (filtered.length === 0) {
-    var activeBoard = state.board === 'all' ? null : boardById(state.board);
-    var emptyName = activeBoard ? '「' + esc(activeBoard.name) + '」' : '';
     area.innerHTML = '<div class="card"><div class="empty-box"><div class="empty-icon">○</div>' +
-      '<div class="empty-title">本月' + emptyName + '还没有记录</div>' +
-      '<div class="empty-desc">点击下方按钮，记下第一笔收支。</div>' +
-      '<button class="primary-btn" style="width:auto;padding:10px 30px;margin:14px auto 0" onclick="openCreate(' + (activeBoard ? '\'' + activeBoard.id + '\'' : 'null') + ')">记一笔</button>' +
-      '</div></div>';
+      '<div class="empty-title">本月暂无' + (state.listType === 'income' ? '收入' : '支出') + '记录</div>' +
+      '<div class="empty-desc">点击上方模块图标，直接开始记账。</div></div></div>';
     return;
   }
 
@@ -703,10 +732,11 @@ function renderList() {
       var isIncome = r.type === 'income';
       var owner = r.car ? [r.car, r.person].filter(Boolean).join(' · ') : '';
       var sub = owner || r.note || '';
-      var tag = state.board === 'all' ? '<span class="board-tag">' + esc(boardName(r.board)) + '</span>' : '';
+      var b = boardById(r.board);
       html += '<div class="record-row" onclick="openEdit(\'' + r.id + '\')">' +
         '<div class="mark ' + (isIncome ? 'mark-income' : 'mark-expense') + '">' + esc(r.category.slice(0, 1)) + '</div>' +
-        '<div class="record-main"><div class="record-title"><span class="record-category">' + esc(r.category) + '</span>' + tag + '</div>' +
+        '<div class="record-main"><div class="record-title"><span class="record-category">' + esc(r.category) + '</span>' +
+        '<span class="board-tag">' + esc(b ? b.name : '') + '</span></div>' +
         (sub ? '<div class="record-sub">' + esc(sub) + '</div>' : '') + '</div>' +
         '<span class="record-amount ' + (isIncome ? 'income' : 'expense') + '">' + (isIncome ? '+' : '-') + money(r.amount) + '</span>' +
         '<button class="delete-btn" onclick="event.stopPropagation();deleteRecord(\'' + r.id + '\')">删</button>' +
@@ -716,8 +746,6 @@ function renderList() {
   });
   area.innerHTML = html;
 }
-
-function setBoard(key) { state.board = key; renderList(); }
 
 /* ================= 记账弹层 ================= */
 function fillSelect(select, names, value, placeholder) {
@@ -757,15 +785,28 @@ function syncCarFields() {
 function refreshEditor() {
   var e = state.editor;
   var b = e.boardId ? boardById(e.boardId) : null;
-  var picking = e.mode === 'create' && !b;
-  document.getElementById('sheetTitle').textContent = b ? '「' + b.name + '」' + (e.mode === 'edit' ? '编辑记录' : '记一笔') : '记一笔';
+  var currentType = b ? b.type : e.type;
+  document.getElementById('sheetTitle').textContent = b ? '「' + b.name + '」' + (e.mode === 'edit' ? '编辑记录' : '记一笔') : '选择模块记账';
   document.getElementById('saveBtn').textContent = e.mode === 'edit' ? '保存修改' : '保存';
-  document.getElementById('boardPickGroup').classList.toggle('hidden', !picking);
-  document.getElementById('catGroup').classList.toggle('hidden', picking);
-  if (picking) {
-    renderBoardPicker();
-    document.getElementById('carFields').classList.add('hidden');
-  } else {
+  document.getElementById('shTypeExpense').classList.toggle('active', currentType === 'expense');
+  document.getElementById('shTypeExpense').classList.toggle('expense-active', currentType === 'expense');
+  document.getElementById('shTypeIncome').classList.toggle('active', currentType === 'income');
+  document.getElementById('shTypeIncome').classList.toggle('income-active', currentType === 'income');
+
+  var typed = boards.filter(function (x) { return x.type === currentType; });
+  var tilesHtml = typed.map(function (x) {
+    return '<div class="tile' + (e.boardId === x.id ? ' selected' : '') + '" onclick="pickSheetBoard(\'' + x.id + '\')">' +
+      '<span class="tile-icon ' + (x.type === 'income' ? 't-income' : 't-expense') + '">' + esc(x.name.slice(0, 1)) + '</span>' +
+      '<span class="tile-name">' + esc(x.name) + '</span></div>';
+  }).join('');
+  document.getElementById('sheetBoardTiles').innerHTML = typed.length
+    ? tilesHtml
+    : '<div class="empty-name" style="grid-column:1/-1;text-align:center;padding:10px 0">该类型下还没有板块，可去「我的」页新增</div>';
+
+  var picked = !!b;
+  document.getElementById('catGroup').classList.toggle('hidden', !picked);
+  document.getElementById('carFields').classList.toggle('hidden', !(picked && b.car));
+  if (picked) {
     renderCatChips();
     syncCarFields();
   }
@@ -787,24 +828,24 @@ function closeSheets() {
   state.boardEdit = null;
 }
 function openCreate(boardId) {
-  var target = boardId || (state.board !== 'all' ? state.board : null);
-  if (target && !boardById(target)) target = null;
+  if (boardId && !boardById(boardId)) boardId = null;
   state.editor = {
-    mode: 'create', id: '', boardId: target, category: '',
+    mode: 'create', id: '', boardId: boardId || null, type: 'expense', category: '',
     amount: '', date: today(), note: '', car: '', person: ''
   };
+  if (boardId) state.editor.type = boardById(boardId).type;
   refreshEditor();
   openSheets();
 }
-function renderBoardPicker() {
-  var html = '';
-  boards.forEach(function (b) {
-    html += '<div class="chip' + (state.editor.boardId === b.id ? ' selected' : '') + '" onclick="pickEditorBoard(\'' + b.id + '\')">' +
-      '<span class="b-dot" style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:' + (b.type === 'income' ? 'var(--income)' : 'var(--expense)') + '"></span>' + esc(b.name) + '</div>';
-  });
-  document.getElementById('boardPickChips').innerHTML = html;
+function setSheetType(type) {
+  state.editor.type = type === 'income' ? 'income' : 'expense';
+  state.editor.boardId = null;
+  state.editor.category = '';
+  state.editor.car = '';
+  state.editor.person = '';
+  refreshEditor();
 }
-function pickEditorBoard(id) {
+function pickSheetBoard(id) {
   state.editor.boardId = id;
   state.editor.category = '';
   state.editor.car = '';

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'wb-ledger-v4';
+const CACHE_NAME = 'wb-ledger-v5';
 const ASSETS = [
   './',
   './index.html',
